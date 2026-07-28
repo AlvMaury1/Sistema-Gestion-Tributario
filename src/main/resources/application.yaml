@@ -1,0 +1,67 @@
+spring:
+  application:
+    name: grupo10
+
+  # ─────────────────────────────────────────────────────────────────
+  # BD activa: H2 en memoria (modo PostgreSQL)
+  # Cuando el contenedor Docker de Postgres este listo, comentar este
+  # bloque y descomentar el bloque "Postgres (Docker)" mas abajo.
+  # ─────────────────────────────────────────────────────────────────
+  datasource:
+    url: jdbc:h2:mem:tributario;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+    driver-class-name: org.h2.Driver
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+
+  h2:
+    console:
+      enabled: true
+      path: /h2-console
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+      naming:
+        physical-strategy: org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.H2Dialect
+        format_sql: true
+        jdbc:
+          time_zone: America/La_Paz
+    show-sql: true
+    open-in-view: false
+
+  # ─────────────────────────────────────────────────────────────────
+  # Postgres (Docker) — desactivado por ahora
+  # datasource:
+  #   url: ${DB_URL:jdbc:postgresql://localhost:5432/tributario}
+  #   username: ${DB_USER:tributario}
+  #   password: ${DB_PASS:tributario}
+  #   driver-class-name: org.postgresql.Driver
+  # jpa.properties.hibernate.dialect: org.hibernate.dialect.PostgreSQLDialect
+  # ─────────────────────────────────────────────────────────────────
+
+  jackson:
+    default-property-inclusion: non_null
+
+server:
+  port: ${SERVER_PORT:8080}
+
+app:
+  security:
+    jwt:
+      secret: ${JWT_SECRET:tributario-grupo10-desarrollo-cambiar-en-produccion-usar-clave-de-al-menos-64-caracteres-para-hs512}
+      expiration-minutes: ${JWT_EXPIRATION_MINUTES:480}
+      issuer: tributario-grupo10
+    login:
+      max-intentos: 5
+      bloqueo-minutos: 15
+
+logging:
+  level:
+    org.hibernate.SQL: DEBUG
+    org.hibernate.orm.jdbc.bind: TRACE

@@ -10,6 +10,8 @@ import com.tributario.grupo10.modules.contribuyente.dto.response.PeriodoObligaci
 import com.tributario.grupo10.modules.contribuyente.entity.Contribuyente;
 import com.tributario.grupo10.modules.contribuyente.entity.Obligacion;
 import com.tributario.grupo10.modules.contribuyente.repository.ObligacionRepository;
+import com.tributario.grupo10.security.SecurityUtils;
+import com.tributario.grupo10.shared.exception.AccesoDenegadoException;
 import com.tributario.grupo10.shared.exception.ConflictoRecursoException;
 import com.tributario.grupo10.shared.exception.RecursoNoEncontradoException;
 import com.tributario.grupo10.shared.exception.ReglaNegocioException;
@@ -78,6 +80,7 @@ public class ObligacionService {
 
     @Transactional(readOnly = true)
     public List<ObligacionResponse> listarPorContribuyente(Long contribuyenteId) {
+        verificarAccesoAContribuyente(contribuyenteId);
         return obligacionRepository.findByContribuyenteIdAndDeletedFalseOrderByFechaInicioDesc(contribuyenteId)
             .stream()
             .map(this::toResponse)
@@ -86,10 +89,19 @@ public class ObligacionService {
 
     @Transactional(readOnly = true)
     public List<PeriodoObligacionResponse> listarPeriodosDeObligacion(Long obligacionId) {
-        if (!obligacionRepository.existsById(obligacionId)) {
-            throw RecursoNoEncontradoException.de("Obligacion", obligacionId);
-        }
+        Obligacion obligacion = obligacionRepository.findById(obligacionId)
+            .orElseThrow(() -> RecursoNoEncontradoException.de("Obligacion", obligacionId));
+        verificarAccesoAContribuyente(obligacion.getContribuyente().getId());
         return periodoService.listarPorObligacion(obligacionId);
+    }
+
+    private void verificarAccesoAContribuyente(Long contribuyenteId) {
+        if (SecurityUtils.isContribuyente()) {
+            Long propio = SecurityUtils.getCurrentContribuyenteId();
+            if (propio == null || !propio.equals(contribuyenteId)) {
+                throw new AccesoDenegadoException("Solo puede consultar sus propias obligaciones");
+            }
+        }
     }
 
     private void validarCompatibilidadRegimenImpuesto(RegimenTributario regimen, Impuesto impuesto) {

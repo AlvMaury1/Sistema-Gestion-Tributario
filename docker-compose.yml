@@ -1,0 +1,27 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: tributario-backend:latest
+    container_name: tributario-backend
+    ports:
+      - "8080:8080"
+    environment:
+      SERVER_PORT: 8080
+      JWT_SECRET: tributario-grupo10-docker-defensa-cambiar-en-produccion-clave-larga-64-caracteres-min
+      JWT_EXPIRATION_MINUTES: 15000
+      JAVA_OPTS: "-Xms256m -Xmx768m"
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: tributario-frontend:latest
+    container_name: tributario-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+    restart: unless-stopped

@@ -23,7 +23,9 @@ import com.tributario.grupo10.modules.contribuyente.repository.ContribuyenteRepo
 import com.tributario.grupo10.modules.contribuyente.repository.ContribuyenteSpecifications;
 import com.tributario.grupo10.modules.contribuyente.repository.ObligacionRepository;
 import com.tributario.grupo10.modules.contribuyente.repository.PeriodoObligacionRepository;
+import com.tributario.grupo10.security.SecurityUtils;
 import com.tributario.grupo10.shared.dto.PageResponse;
+import com.tributario.grupo10.shared.exception.AccesoDenegadoException;
 import com.tributario.grupo10.shared.exception.ConflictoRecursoException;
 import com.tributario.grupo10.shared.exception.RecursoNoEncontradoException;
 import com.tributario.grupo10.shared.exception.ReglaNegocioException;
@@ -165,6 +167,13 @@ public class ContribuyenteService {
 
     @Transactional(readOnly = true)
     public ContribuyenteResponse obtener(Long id) {
+        // Nivel 2 de autorizacion: un CONTRIBUYENTE solo puede ver su propia ficha
+        if (SecurityUtils.isContribuyente()) {
+            Long propio = SecurityUtils.getCurrentContribuyenteId();
+            if (propio == null || !propio.equals(id)) {
+                throw new AccesoDenegadoException("Solo puede consultar su propia ficha de contribuyente");
+            }
+        }
         Contribuyente c = obtenerEntidad(id);
         List<Obligacion> obligaciones = obligacionRepository.findByContribuyenteIdAndDeletedFalseOrderByFechaInicioDesc(id);
         List<ObligacionResumenResponse> resumen = obligaciones.stream()
@@ -179,9 +188,10 @@ public class ContribuyenteService {
                                                              Long regimenId,
                                                              Long categoriaId,
                                                              EstadoContribuyente estado,
+                                                             Boolean sinUsuario,
                                                              Pageable pageable) {
         Page<Contribuyente> page = contribuyenteRepository.findAll(
-            ContribuyenteSpecifications.filtrar(nit, denominacion, regimenId, categoriaId, estado, false),
+            ContribuyenteSpecifications.filtrar(nit, denominacion, regimenId, categoriaId, estado, false, sinUsuario),
             pageable
         );
         return PageResponse.desde(page.map(contribuyenteMapper::toResumen));

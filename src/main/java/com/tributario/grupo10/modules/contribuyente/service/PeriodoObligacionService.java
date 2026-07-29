@@ -17,6 +17,7 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 @Service
@@ -72,10 +73,12 @@ public class PeriodoObligacionService {
             short numeroPeriodo = (short) cursor.getMonthValue();
 
             if (periodoRepository.findByObligacionIdAndAnioAndNumeroPeriodo(obligacion.getId(), anio, numeroPeriodo).isEmpty()) {
-                LocalDate fechaCalendario = calendarioService.resolverFechaCalendario(
+                Optional<LocalDate> override = calendarioService.resolverFechaCalendario(
                     obligacion.getImpuesto().getId(), anio, numeroPeriodo, digitoNit
                 );
-                LocalDate vencimiento = CalculadoraVencimiento.resolver(fechaCalendario, feriados);
+                LocalDate vencimiento = CalculadoraVencimiento.resolverMensual(
+                    override, anio, numeroPeriodo, digitoNit, feriados
+                );
 
                 PeriodoObligacion periodo = new PeriodoObligacion();
                 periodo.setObligacion(obligacion);
@@ -103,10 +106,15 @@ public class PeriodoObligacionService {
             short a = (short) anio;
             short numeroPeriodo = 1;
             if (periodoRepository.findByObligacionIdAndAnioAndNumeroPeriodo(obligacion.getId(), a, numeroPeriodo).isEmpty()) {
-                LocalDate fechaCalendario = calendarioService.resolverFechaCalendario(
+                Optional<LocalDate> override = calendarioService.resolverFechaCalendario(
                     obligacion.getImpuesto().getId(), a, numeroPeriodo, digitoNit
                 );
-                LocalDate vencimiento = CalculadoraVencimiento.resolver(fechaCalendario, feriados);
+                LocalDate vencimiento = CalculadoraVencimiento.resolverAnual(
+                    override,
+                    obligacion.getContribuyente().getCierreGestion(),
+                    anio,
+                    feriados
+                );
 
                 PeriodoObligacion periodo = new PeriodoObligacion();
                 periodo.setObligacion(obligacion);

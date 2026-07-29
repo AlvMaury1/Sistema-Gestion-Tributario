@@ -40,9 +40,42 @@ public class GlobalExceptionHandler {
         return problem(HttpStatus.FORBIDDEN, "Acceso denegado", ex.getMessage());
     }
 
+    @ExceptionHandler(SolicitudNoEncontradaException.class)
+    public ProblemDetail handleSolicitudNoEncontrada(SolicitudNoEncontradaException ex) {
+        return problem(HttpStatus.NOT_FOUND, "Solicitud de inscripcion no encontrada", ex.getMessage());
+    }
+
+    @ExceptionHandler(SolicitudEstadoInvalidoException.class)
+    public ProblemDetail handleSolicitudEstadoInvalido(SolicitudEstadoInvalidoException ex) {
+        ProblemDetail pd = problem(HttpStatus.CONFLICT, "Estado de solicitud invalido para la operacion", ex.getMessage());
+        pd.setProperty("estadoActual", ex.getEstadoActual());
+        pd.setProperty("estadoRequerido", ex.getEstadoRequerido());
+        return pd;
+    }
+
     @ExceptionHandler(ParametroNoConfiguradoException.class)
     public ProblemDetail handleParametroNoConfigurado(ParametroNoConfiguradoException ex) {
         return problem(HttpStatus.INTERNAL_SERVER_ERROR, "Parametro no configurado", ex.getMessage());
+    }
+
+    @ExceptionHandler(FacturaAnuladaException.class)
+    public ProblemDetail handleFacturaAnulada(FacturaAnuladaException ex) {
+        return problem(HttpStatus.CONFLICT, "Factura ya anulada o no anulable", ex.getMessage());
+    }
+
+    @ExceptionHandler(PeriodoYaConsolidadoException.class)
+    public ProblemDetail handlePeriodoConsolidado(PeriodoYaConsolidadoException ex) {
+        ProblemDetail pd = problem(HttpStatus.CONFLICT, "Periodo ya consolidado", ex.getMessage());
+        pd.setProperty("periodoObligacionId", ex.getPeriodoObligacionId());
+        return pd;
+    }
+
+    @ExceptionHandler(DeclaracionEstadoInvalidoException.class)
+    public ProblemDetail handleDeclaracionEstadoInvalido(DeclaracionEstadoInvalidoException ex) {
+        ProblemDetail pd = problem(HttpStatus.CONFLICT, "Estado de declaracion invalido para la operacion", ex.getMessage());
+        pd.setProperty("estadoActual", ex.getEstadoActual());
+        pd.setProperty("estadoRequerido", ex.getEstadoRequerido());
+        return pd;
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

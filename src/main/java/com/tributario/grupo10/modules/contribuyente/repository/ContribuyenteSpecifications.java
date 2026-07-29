@@ -1,7 +1,10 @@
 package com.tributario.grupo10.modules.contribuyente.repository;
 
+import com.tributario.grupo10.modules.administracion.entity.Usuario;
 import com.tributario.grupo10.modules.contribuyente.entity.Contribuyente;
 import com.tributario.grupo10.modules.contribuyente.entity.EstadoContribuyente;
+import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 import org.springframework.data.jpa.domain.Specification;
 
 public final class ContribuyenteSpecifications {
@@ -13,7 +16,8 @@ public final class ContribuyenteSpecifications {
                                                       Long regimenId,
                                                       Long categoriaId,
                                                       EstadoContribuyente estado,
-                                                      Boolean incluirEliminados) {
+                                                      Boolean incluirEliminados,
+                                                      Boolean sinUsuario) {
         return (root, query, cb) -> {
             var predicados = cb.conjunction();
 
@@ -36,6 +40,16 @@ public final class ContribuyenteSpecifications {
             }
             if (incluirEliminados == null || !incluirEliminados) {
                 predicados = cb.and(predicados, cb.isFalse(root.get("deleted")));
+            }
+            if (sinUsuario != null && sinUsuario) {
+                Subquery<Long> sub = query.subquery(Long.class);
+                Root<Usuario> usuarioRoot = sub.from(Usuario.class);
+                sub.select(usuarioRoot.get("contribuyente").get("id"))
+                    .where(cb.and(
+                        cb.isNotNull(usuarioRoot.get("contribuyente")),
+                        cb.isFalse(usuarioRoot.get("deleted"))
+                    ));
+                predicados = cb.and(predicados, cb.not(root.get("id").in(sub)));
             }
             return predicados;
         };

@@ -1,0 +1,572 @@
+// =========================================================================
+// Sistema de Gestion Tributaria y Recaudacion Fiscal - Grupo 10
+// Sprint 2: inscripcion publica + facturacion + declaraciones IVA/IT/IUE
+// Complemento de docs/db/sprint1.dbml (no lo reemplaza)
+// =========================================================================
+
+Project SistemaTributarioS2 {
+  database_type: 'PostgreSQL'
+  Note: '''
+  Sprint 2 - Ciclo tributario operativo.
+  Cubre:
+    * Solicitud publica de inscripcion (sin login)
+    * Aprobacion admin -> alta transaccional de contribuyente + usuario + obligaciones
+    * Emision de facturas de venta con CUF/QR simulado
+    * Registro manual de facturas de compra
+    * Consolidacion de periodo -> declaraciones IVA (F-200), IT (F-400), IUE (F-500)
+    * Trazabilidad factura -> declaracion (detalles)
+    * Parametros tributarios y valor UFV historico
+
+  Todas las tablas transaccionales HEREDAN AuditableEntity salvo indicacion contraria.
+  Los importes son DECIMAL(14,2). Las alicuotas se resuelven por fecha del periodo.
+  '''
+}
+
+// -------------------------------------------------------------------------
+// ENUMS NUEVOS
+// -------------------------------------------------------------------------
+
+Enum estado_solicitud {
+  PENDIENTE
+  OBSERVADA
+  APROBADA
+  RECHAZADA
+}
+
+Enum tipo_persona {
+  NATURAL
+  JURIDICA
+  EMPRESA_UNIPERSONAL
+}
+
+Enum categoria_fiscal {
+  PRICO   // Principal contribuyente
+  GRACO   // Gran contribuyente
+  RESTO_A
+  RESTO_B
+}
+
+Enum estado_nit {
+  ACTIVO
+  SUSPENDIDO
+  INACTIVO
+  BAJA_DEFINITIVA
+}
+
+Enum cierre_gestion {
+  MARZO       // industria (marzo)
+  JUNIO       // agropecuaria/agroindustrial (junio)
+  SEPTIEMBRE  // minera/petrolera (septiembre)
+  DICIEMBRE   // comercial/servicios (diciembre)
+}
+
+Enum gerencia_distrital {
+  LA_PAZ
+  EL_ALTO
+  COCHABAMBA
+  SANTA_CRUZ
+  ORURO
+  POTOSI
+  CHUQUISACA
+  TARIJA
+  BENI
+  PANDO
+  GRACO_NACIONAL
+}
+
+Enum tipo_factura {
+  COMPRA_VENTA
+  NOTA_CREDITO_DEBITO
+  RECIBO_ALQUILER
+  EXPORTACION
+}
+
+Enum modalidad_facturacion {
+  MANUAL           // MVP: emision desde el sistema con CUF simulado
+  COMPUTARIZADA
+  ELECTRONICA_EN_LINEA
+}
+
+Enum estado_factura {
+  VIGENTE
+  ANULADA
+}
+
+Enum tipo_declaracion {
+  IVA_MENSUAL      // F-200
+  IT_MENSUAL       // F-400
+  IUE_ANUAL        // F-500
+}
+
+Enum estado_declaracion {
+  BORRADOR
+  PRESENTADA
+  RECTIFICADA
+  ANULADA
+}
+
+Enum estado_compra_factura {
+  REGISTRADA
+  DECLARADA
+  OBSERVADA
+}
+
+// -------------------------------------------------------------------------
+// MODIFICACIONES A TABLAS DEL SPRINT 1
+// (marcar en migracion, no volver a crear la tabla)
+// -------------------------------------------------------------------------
+
+Table contribuyente_ampliacion {
+  id                   bigint             [pk, ref: > contribuyente.id, note: 'MISMA FILA que contribuyente - documental']
+  tipo_persona         tipo_persona       [not null, default: 'NATURAL', note: 'NUEVA COLUMNA en tabla contribuyente']
+  categoria_fiscal     categoria_fiscal   [not null, default: 'RESTO_B', note: 'NUEVA COLUMNA - PRICO/GRACO/RESTO_A/RESTO_B']
+  estado_nit           estado_nit         [not null, default: 'ACTIVO', note: 'NUEVA COLUMNA - complementa estado del padron']
+  cierre_gestion       cierre_gestion     [not null, default: 'DICIEMBRE', note: 'NUEVA COLUMNA - fija el mes de cierre IUE']
+  gerencia_distrital   gerencia_distrital [not null, default: 'LA_PAZ', note: 'NUEVA COLUMNA - a que GD reporta']
+
+  Note: '''
+  DOCUMENTAL - no es una tabla real. Son columnas NUEVAS que se agregan
+  a la tabla contribuyente ya existente del Sprint 1.
+  Migracion Sprint 2:
+    ALTER TABLE contribuyente
+      ADD COLUMN tipo_persona VARCHAR(30) NOT NULL DEFAULT 'NATURAL',
+      ADD COLUMN categoria_fiscal VARCHAR(20) NOT NULL DEFAULT 'RESTO_B',
+      ADD COLUMN estado_nit VARCHAR(20) NOT NULL DEFAULT 'ACTIVO',
+      ADD COLUMN cierre_gestion VARCHAR(20) NOT NULL DEFAULT 'DICIEMBRE',
+      ADD COLUMN gerencia_distrital VARCHAR(30) NOT NULL DEFAULT 'LA_PAZ';
+  '''
+}
+
+Table usuario_ampliacion {
+  id bigint [pk, ref: > usuario.id, note: 'DOCUMENTAL - no crear tabla']
+
+  Note: '''
+  Sprint 1 ya tiene usuario.contribuyente_id (FK opcional). Sin cambios de esquema.
+  Sprint 2 solo lo puebla al aprobar una solicitud de inscripcion.
+  Regla de negocio (Service): si rol=CONTRIBUYENTE -> contribuyente_id obligatorio.
+  '''
+}
+
+// La relacion contribuyente <-> actividad_economica en Sprint 1 es 1:1 via
+// contribuyente.actividad_economica_id. Sprint 2 la convierte en N:M con
+// una principal, para soportar contribuyentes con multiples rubros.
+Table contribuyente_actividad {
+  id                     bigint [pk, increment]
+  contribuyente_id       bigint [not null, ref: > contribuyente.id]
+  actividad_economica_id bigint [not null, ref: > actividad_economica.id]
+  es_principal           boolean [not null, default: false]
+
+  indexes {
+    (contribuyente_id, actividad_economica_id) [unique, name: 'ux_contrib_actividad']
+    contribuyente_id                            [name: 'ix_ca_contribuyente']
+    // UNIQUE parcial: una sola actividad principal por contribuyente
+    // WHERE es_principal = true
+  }
+
+  Note: '''
+  NUEVA. Migracion:
+    1) Crear tabla y poblar desde contribuyente.actividad_economica_id como principal.
+    2) Dejar contribuyente.actividad_economica_id como legacy (o dropear en V3).
+  '''
+}
+
+// =========================================================================
+// MODULO: INSCRIPCION PUBLICA (Sprint 2)
+// =========================================================================
+
+Table solicitud_inscripcion {
+  id                      bigint            [pk, increment]
+  numero_tramite          varchar(30)       [not null, unique, note: 'SOL-2026-000123 generado por sistema']
+  nit_solicitado          varchar(15)       [not null, note: 'CHECK regex ^[0-9]{5,15}$ - se valida unico contra contribuyente al APROBAR']
+  tipo_persona            tipo_persona      [not null]
+  denominacion            varchar(200)      [not null]
+  razon_social            varchar(200)
+  nombres                 varchar(100)
+  apellido_paterno        varchar(100)
+  apellido_materno        varchar(100)
+  domicilio_fiscal        varchar(250)      [not null]
+  email                   varchar(150)      [not null, note: 'obligatorio - futuro envio de credenciales']
+  telefono                varchar(30)
+  regimen_id              bigint            [not null, ref: > regimen_tributario.id]
+  categoria_id            bigint            [not null, ref: > categoria_contribuyente.id]
+  cierre_gestion          cierre_gestion    [not null, default: 'DICIEMBRE']
+  gerencia_distrital      gerencia_distrital [not null]
+  fecha_inicio_actividades date              [not null]
+
+  estado                  estado_solicitud  [not null, default: 'PENDIENTE']
+  observaciones           text              [note: 'motivo si estado=OBSERVADA o RECHAZADA']
+  fecha_envio             timestamp         [not null, default: `now()`]
+  fecha_resolucion        timestamp
+  resuelto_por            bigint            [ref: > usuario.id, note: 'admin que aprueba/observa/rechaza']
+
+  contribuyente_generado_id bigint          [ref: > contribuyente.id, note: 'se llena al APROBAR']
+  usuario_generado_id       bigint          [ref: > usuario.id,        note: 'se llena al APROBAR']
+
+  // AuditableEntity
+  created_in timestamp [not null]
+  created_by bigint    [not null, note: '0 para publico anonimo']
+  updated_in timestamp
+  updated_by bigint
+  deleted_in timestamp
+  deleted_by bigint
+  deleted    boolean   [not null, default: false]
+
+  indexes {
+    estado         [name: 'ix_solicitud_estado']
+    nit_solicitado [name: 'ix_solicitud_nit']
+    fecha_envio    [name: 'ix_solicitud_fecha']
+  }
+
+  Note: 'HEREDA AuditableEntity. created_by=0 mientras el ciudadano es anonimo (AuditProvider devuelve 0L cuando no hay principal).'
+}
+
+Table solicitud_actividad {
+  id                     bigint [pk, increment]
+  solicitud_id           bigint [not null, ref: > solicitud_inscripcion.id]
+  actividad_economica_id bigint [not null, ref: > actividad_economica.id]
+  es_principal           boolean [not null, default: false]
+
+  indexes {
+    (solicitud_id, actividad_economica_id) [unique, name: 'ux_solicitud_actividad']
+  }
+
+  Note: 'Al APROBAR se copia a contribuyente_actividad.'
+}
+
+Table solicitud_documento {
+  id           bigint       [pk, increment]
+  solicitud_id bigint       [not null, ref: > solicitud_inscripcion.id]
+  tipo         varchar(50)  [not null, note: 'CI | POA | CROQUIS | SERVICIO_BASICO']
+  nombre_archivo varchar(200) [not null, note: 'MOCK - solo nombre, no se guarda binario']
+  fecha_carga  timestamp    [not null, default: `now()`]
+
+  Note: '''
+  MOCK Sprint 2. No hay upload real: se guarda solo el nombre.
+  Sprint 3+ puede reemplazar por columna bytea o path S3.
+  '''
+}
+
+// =========================================================================
+// MODULO: FACTURACION (Sprint 2)
+// =========================================================================
+
+Table punto_venta {
+  id                bigint      [pk, increment]
+  contribuyente_id  bigint      [not null, ref: > contribuyente.id]
+  numero            smallint    [not null, note: 'CHECK >= 0, 0 = casa matriz']
+  nombre            varchar(100) [not null]
+  direccion         varchar(250) [not null]
+
+  // AuditableEntity
+  created_in timestamp [not null]
+  created_by bigint    [not null]
+  updated_in timestamp
+  updated_by bigint
+  deleted_in timestamp
+  deleted_by bigint
+  deleted    boolean   [not null, default: false]
+
+  indexes {
+    (contribuyente_id, numero) [unique, name: 'ux_pv_contrib_numero']
+  }
+
+  Note: 'HEREDA AuditableEntity. Casa matriz + sucursales.'
+}
+
+Table autorizacion_facturacion {
+  id               bigint     [pk, increment]
+  contribuyente_id bigint     [not null, ref: > contribuyente.id]
+  punto_venta_id   bigint     [not null, ref: > punto_venta.id]
+  modalidad        modalidad_facturacion [not null, default: 'MANUAL']
+  cuis             varchar(40) [not null, note: 'CUIS simulado - anual']
+  cufd             varchar(40) [not null, note: 'CUFD simulado - vigencia corta']
+  fecha_inicio     timestamp  [not null]
+  fecha_fin        timestamp  [not null]
+  activa           boolean    [not null, default: true]
+
+  indexes {
+    (contribuyente_id, punto_venta_id, activa) [name: 'ix_autoriz_activa']
+  }
+
+  Note: '''
+  Simula el par CUIS/CUFD del SIAT. MVP: se genera al primer emitir()
+  con 24h de vigencia y se renueva automaticamente.
+  '''
+}
+
+Table factura {
+  id                    bigint             [pk, increment]
+  contribuyente_id      bigint             [not null, ref: > contribuyente.id, note: 'emisor']
+  punto_venta_id        bigint             [not null, ref: > punto_venta.id]
+  autorizacion_id       bigint             [not null, ref: > autorizacion_facturacion.id]
+  tipo                  tipo_factura       [not null, default: 'COMPRA_VENTA']
+  numero                bigint             [not null, note: 'correlativo por punto_venta']
+
+  fecha_emision         timestamp          [not null]
+  periodo_anio          smallint           [not null, note: 'derivado de fecha_emision - indexa consolidacion']
+  periodo_mes           smallint           [not null]
+
+  receptor_nit          varchar(15)        [not null, note: '0 permitido para "sin nombre"']
+  receptor_razon_social varchar(200)       [not null]
+  receptor_documento    varchar(30)        [note: 'CI si receptor persona natural sin NIT']
+
+  moneda                varchar(3)         [not null, default: 'BOB']
+  tipo_cambio           decimal(10,4)      [not null, default: 1.0000]
+  subtotal              decimal(14,2)      [not null]
+  descuento             decimal(14,2)      [not null, default: 0.00]
+  importe_base_iva      decimal(14,2)      [not null, note: 'subtotal - descuento - exento']
+  importe_exento        decimal(14,2)      [not null, default: 0.00]
+  importe_iva           decimal(14,2)      [not null, note: '13% incluido en total (regla LGA Bolivia)']
+  total                 decimal(14,2)      [not null]
+
+  cuf                   varchar(80)        [not null, unique, note: 'Codigo Unico de Facturacion simulado']
+  qr_url                varchar(300)       [not null, note: 'https://.../verificar-factura/{cuf}']
+  estado                estado_factura     [not null, default: 'VIGENTE']
+  fecha_anulacion       timestamp
+  motivo_anulacion      varchar(250)
+
+  // AuditableEntity
+  created_in timestamp [not null]
+  created_by bigint    [not null]
+  updated_in timestamp
+  updated_by bigint
+  deleted_in timestamp
+  deleted_by bigint
+  deleted    boolean   [not null, default: false]
+
+  indexes {
+    (punto_venta_id, numero)             [unique, name: 'ux_factura_pv_numero']
+    (contribuyente_id, periodo_anio, periodo_mes) [name: 'ix_factura_periodo']
+    cuf                                  [name: 'ix_factura_cuf']
+    estado                               [name: 'ix_factura_estado']
+  }
+
+  Note: '''
+  HEREDA AuditableEntity.
+  Reglas de Service:
+    * anular solo si estado=VIGENTE y no esta DECLARADA en el detalle
+    * IVA calculado con alicuota vigente a fecha_emision
+    * receptor_nit=0 permite venta sin nombre pero no genera credito fiscal
+  '''
+}
+
+Table detalle_factura {
+  id                bigint        [pk, increment]
+  factura_id        bigint        [not null, ref: > factura.id]
+  numero_linea      smallint      [not null]
+  descripcion       varchar(250)  [not null]
+  unidad_medida     varchar(20)   [not null, default: 'UNIDAD']
+  cantidad          decimal(14,4) [not null]
+  precio_unitario   decimal(14,4) [not null]
+  subtotal          decimal(14,2) [not null, note: 'cantidad * precio_unitario']
+  descuento         decimal(14,2) [not null, default: 0.00]
+  exento            boolean       [not null, default: false]
+
+  indexes {
+    (factura_id, numero_linea) [unique, name: 'ux_detalle_linea']
+  }
+
+  Note: 'Sin AuditableEntity - vive dentro de factura, se borra en cascada logica.'
+}
+
+Table compra_factura {
+  id                   bigint             [pk, increment]
+  contribuyente_id     bigint             [not null, ref: > contribuyente.id, note: 'quien registra la compra']
+  emisor_nit           varchar(15)        [not null]
+  emisor_razon_social  varchar(200)       [not null]
+  numero_factura       bigint             [not null]
+  autorizacion_externa varchar(80)        [note: 'CUF o autorizacion del emisor - MVP campo libre']
+  fecha_emision        date               [not null]
+  periodo_anio         smallint           [not null]
+  periodo_mes          smallint           [not null]
+
+  importe_total        decimal(14,2)      [not null]
+  importe_exento       decimal(14,2)      [not null, default: 0.00]
+  importe_base_iva     decimal(14,2)      [not null]
+  importe_iva          decimal(14,2)      [not null, note: 'credito fiscal computable']
+
+  estado               estado_compra_factura [not null, default: 'REGISTRADA']
+
+  // AuditableEntity
+  created_in timestamp [not null]
+  created_by bigint    [not null]
+  updated_in timestamp
+  updated_by bigint
+  deleted_in timestamp
+  deleted_by bigint
+  deleted    boolean   [not null, default: false]
+
+  indexes {
+    (contribuyente_id, emisor_nit, numero_factura) [unique, name: 'ux_compra_unica', note: 'evita doble carga']
+    (contribuyente_id, periodo_anio, periodo_mes)  [name: 'ix_compra_periodo']
+  }
+
+  Note: 'HEREDA AuditableEntity. Se carga manualmente por el contribuyente en MVP.'
+}
+
+// =========================================================================
+// MODULO: DECLARACIONES (Sprint 2)
+// =========================================================================
+
+Table declaracion {
+  id                    bigint             [pk, increment]
+  contribuyente_id      bigint             [not null, ref: > contribuyente.id]
+  impuesto_id           bigint             [not null, ref: > impuesto.id]
+  tipo                  tipo_declaracion   [not null]
+  periodo_obligacion_id bigint             [ref: > periodo_obligacion.id, note: 'null solo si es IUE_ANUAL sin periodo mensual']
+  anio                  smallint           [not null]
+  numero_periodo        smallint           [not null, note: '1..12 mensual | 1 para anual']
+
+  numero_orden          varchar(30)        [not null, unique, note: 'DDJJ-2026-000456 - correlativo global']
+  formulario            varchar(20)        [not null, note: 'F-200 | F-400 | F-500']
+
+  // TOTALES (todos DECIMAL(14,2))
+  total_ventas_gravadas   decimal(14,2)    [not null, default: 0.00]
+  total_ventas_exentas    decimal(14,2)    [not null, default: 0.00]
+  total_compras_gravadas  decimal(14,2)    [not null, default: 0.00]
+  debito_fiscal           decimal(14,2)    [not null, default: 0.00, note: 'IVA sobre ventas']
+  credito_fiscal          decimal(14,2)    [not null, default: 0.00, note: 'IVA sobre compras']
+  saldo_a_favor_anterior  decimal(14,2)    [not null, default: 0.00]
+  impuesto_determinado    decimal(14,2)    [not null, default: 0.00, note: 'lo que debe pagar en Bs']
+  saldo_a_favor_periodo   decimal(14,2)    [not null, default: 0.00]
+
+  alicuota_aplicada       decimal(5,2)     [not null, note: 'resuelta por fecha del periodo']
+  estado                  estado_declaracion [not null, default: 'BORRADOR']
+  fecha_presentacion      timestamp
+  declaracion_rectifica_id bigint          [ref: > declaracion.id, note: 'si esta rectifica a otra']
+
+  // AuditableEntity
+  created_in timestamp [not null]
+  created_by bigint    [not null]
+  updated_in timestamp
+  updated_by bigint
+  deleted_in timestamp
+  deleted_by bigint
+  deleted    boolean   [not null, default: false]
+
+  indexes {
+    (contribuyente_id, impuesto_id, anio, numero_periodo) [unique, name: 'ux_declaracion_periodo', note: 'UNIQUE parcial WHERE estado <> ANULADA']
+    estado             [name: 'ix_declaracion_estado']
+    fecha_presentacion [name: 'ix_declaracion_fecha']
+    tipo               [name: 'ix_declaracion_tipo']
+  }
+
+  Note: '''
+  HEREDA AuditableEntity.
+  Reglas de Service:
+    * alicuota_aplicada se resuelve por fecha del periodo, no por now()
+    * al pasar de BORRADOR a PRESENTADA:
+        - marcar periodo_obligacion.estado = DECLARADO
+        - marcar detalle facturas/compras usadas como DECLARADA
+        - si impuesto_determinado > 0 -> hook Sprint 3 crea boleta_pago
+    * rectificar = nueva fila con declaracion_rectifica_id apuntando a la original
+  '''
+}
+
+Table declaracion_detalle_venta {
+  id             bigint [pk, increment]
+  declaracion_id bigint [not null, ref: > declaracion.id]
+  factura_id     bigint [not null, ref: > factura.id]
+
+  indexes {
+    (declaracion_id, factura_id) [unique, name: 'ux_dd_venta']
+    factura_id                   [name: 'ix_dd_venta_factura']
+  }
+
+  Note: 'Trazabilidad: que facturas de venta entraron a que DDJJ.'
+}
+
+Table declaracion_detalle_compra {
+  id                 bigint [pk, increment]
+  declaracion_id     bigint [not null, ref: > declaracion.id]
+  compra_factura_id  bigint [not null, ref: > compra_factura.id]
+
+  indexes {
+    (declaracion_id, compra_factura_id) [unique, name: 'ux_dd_compra']
+    compra_factura_id                   [name: 'ix_dd_compra_factura']
+  }
+
+  Note: 'Trazabilidad: que facturas de compra generaron el credito fiscal de la DDJJ.'
+}
+
+// =========================================================================
+// PARAMETRIA Y UFV (transversal)
+// =========================================================================
+
+Table parametro_tributario {
+  id             bigint       [pk, increment]
+  codigo         varchar(60)  [not null, unique, note: 'UMBRAL_DICTAMEN_IUE | TASA_IUE | ALICUOTA_IT | ...']
+  descripcion    varchar(200) [not null]
+  valor          decimal(18,4) [not null]
+  unidad         varchar(20)  [not null, default: 'BOB', note: 'BOB | UFV | PORCENTAJE | UNIDADES']
+  fecha_inicio   date         [not null]
+  fecha_fin      date         [note: 'NULL = vigente indefinido']
+
+  // AuditableEntity
+  created_in timestamp [not null]
+  created_by bigint    [not null]
+  updated_in timestamp
+  updated_by bigint
+  deleted_in timestamp
+  deleted_by bigint
+  deleted    boolean   [not null, default: false]
+
+  indexes {
+    (codigo, fecha_inicio) [unique, name: 'ux_param_codigo_fecha']
+    codigo                 [name: 'ix_param_codigo']
+  }
+
+  Note: '''
+  HEREDA AuditableEntity.
+  Reemplaza constantes hardcodeadas. Se resuelve por fecha del periodo,
+  igual que las alicuotas.
+  '''
+}
+
+Table ufv_valor {
+  fecha date          [pk]
+  valor decimal(12,5) [not null]
+
+  Note: '''
+  CATALOGO. Publicado diariamente por el BCB.
+  Se usa desde Sprint 3 para calcular mantenimiento de valor.
+  Se crea en Sprint 2 para que este disponible cuando toque.
+  '''
+}
+
+// =========================================================================
+// RESUMEN DE CAMBIOS RESPECTO AL SPRINT 1
+// =========================================================================
+// SPRINT 2 - resumen de impacto:
+//
+// Tablas nuevas:
+//   * solicitud_inscripcion, solicitud_actividad, solicitud_documento
+//   * punto_venta, autorizacion_facturacion
+//   * factura, detalle_factura
+//   * compra_factura
+//   * declaracion, declaracion_detalle_venta, declaracion_detalle_compra
+//   * parametro_tributario
+//   * ufv_valor
+//   * contribuyente_actividad (N:M contribuyente-actividad)
+//
+// Enums nuevos: estado_solicitud, tipo_persona, categoria_fiscal, estado_nit,
+//   cierre_gestion, gerencia_distrital, tipo_factura, modalidad_facturacion,
+//   estado_factura, tipo_declaracion, estado_declaracion, estado_compra_factura.
+//
+// ALTER a tablas Sprint 1:
+//   * contribuyente: + tipo_persona, categoria_fiscal, estado_nit,
+//                    cierre_gestion, gerencia_distrital.
+//   * contribuyente.actividad_economica_id: se marca legacy (poblar
+//     contribuyente_actividad en migracion, dropear en Sprint 3).
+//   * usuario: sin cambios de esquema (usa contribuyente_id existente).
+//
+// Reglas cross-modulo Sprint 2:
+//   * Alicuotas: se resuelve por fecha del periodo (regla arq. 4).
+//   * Auditoria: cada write en solicitud/factura/declaracion inserta fila
+//     en auditoria (regla arq. 7, pendiente del Sprint 1).
+//   * Transaccion de aprobacion: single @Transactional en
+//     SolicitudInscripcionService.aprobar() que crea contribuyente + usuario
+//     + obligaciones + periodos + audita.
+//   * Hook Sprint 3: DeclaracionService.presentar() emite un
+//     ApplicationEvent DeclaracionPresentadaEvent que Sprint 3 escuchara
+//     para crear boleta_pago.

@@ -8,13 +8,13 @@ import com.tributario.grupo10.modules.administracion.entity.Impuesto;
 import com.tributario.grupo10.modules.administracion.mapper.CalendarioVencimientoMapper;
 import com.tributario.grupo10.modules.administracion.repository.CalendarioVencimientoRepository;
 import com.tributario.grupo10.shared.exception.ConflictoRecursoException;
-import com.tributario.grupo10.shared.exception.ParametroNoConfiguradoException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -45,14 +45,10 @@ public class CalendarioVencimientoService {
     }
 
     @Transactional(readOnly = true)
-    public LocalDate resolverFechaCalendario(Long impuestoId, Short anio, Short numeroPeriodo, Short digitoNit) {
+    public Optional<LocalDate> resolverFechaCalendario(Long impuestoId, Short anio, Short numeroPeriodo, Short digitoNit) {
         return calendarioRepository
             .findByImpuestoIdAndAnioAndNumeroPeriodoAndDigitoNit(impuestoId, anio, numeroPeriodo, digitoNit)
-            .map(CalendarioVencimiento::getFechaVencimiento)
-            .orElseThrow(() -> new ParametroNoConfiguradoException(
-                "Calendario no configurado para impuesto %d anio %d periodo %d digito %d"
-                    .formatted(impuestoId, anio, numeroPeriodo, digitoNit)
-            ));
+            .map(CalendarioVencimiento::getFechaVencimiento);
     }
 
     private CalendarioVencimiento persistir(CalendarioVencimientoRequest request) {

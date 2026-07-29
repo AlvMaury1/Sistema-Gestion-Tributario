@@ -79,8 +79,9 @@ public class ContribuyenteController {
         @RequestParam(required = false) Long regimenId,
         @RequestParam(required = false) Long categoriaId,
         @RequestParam(required = false) EstadoContribuyente estado,
+        @RequestParam(required = false) Boolean sinUsuario,
         Pageable pageable
     ) {
-        return ResponseEntity.ok(contribuyenteService.buscar(nit, denominacion, regimenId, categoriaId, estado, pageable));
+        return ResponseEntity.ok(contribuyenteService.buscar(nit, denominacion, regimenId, categoriaId, estado, sinUsuario, pageable));
     }
 }

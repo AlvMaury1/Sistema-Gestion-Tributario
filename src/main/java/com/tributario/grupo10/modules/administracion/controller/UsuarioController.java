@@ -3,6 +3,7 @@ package com.tributario.grupo10.modules.administracion.controller;
 import com.tributario.grupo10.modules.administracion.dto.request.ActualizarUsuarioRequest;
 import com.tributario.grupo10.modules.administracion.dto.request.CambiarPasswordRequest;
 import com.tributario.grupo10.modules.administracion.dto.request.CrearUsuarioRequest;
+import com.tributario.grupo10.modules.administracion.dto.request.ToggleUsuarioRequest;
 import com.tributario.grupo10.modules.administracion.dto.response.UsuarioResponse;
 import com.tributario.grupo10.modules.administracion.service.UsuarioService;
 import com.tributario.grupo10.shared.dto.PageResponse;
@@ -14,6 +15,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -55,6 +57,12 @@ public class UsuarioController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void eliminar(@PathVariable Long id) {
         usuarioService.eliminar(id);
+    }
+
+    @PatchMapping("/{id}/estado")
+    public ResponseEntity<UsuarioResponse> cambiarEstado(@PathVariable Long id,
+                                                         @Valid @RequestBody ToggleUsuarioRequest request) {
+        return ResponseEntity.ok(usuarioService.cambiarEstado(id, request.active()));
     }
 
     @GetMapping("/{id}")

@@ -1,0 +1,12 @@
+target/
+frontend/
+frontend-refine-legacy/
+frontend-sgtref-experimental/
+.idea/
+.vscode/
+.git/
+.gitignore
+*.log
+docker-compose.yml
+Dockerfile
+docs/

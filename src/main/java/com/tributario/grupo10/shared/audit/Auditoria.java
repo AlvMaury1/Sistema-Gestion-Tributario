@@ -16,8 +16,6 @@ import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
 
@@ -56,12 +54,10 @@ public class Auditoria {
     @Column(name = "entidad_id", length = 60)
     private String entidadId;
 
-    @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "valores_previos", columnDefinition = "jsonb")
+    @Column(name = "valores_previos", columnDefinition = "text")
     private String valoresPrevios;
 
-    @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "valores_nuevos", columnDefinition = "jsonb")
+    @Column(name = "valores_nuevos", columnDefinition = "text")
     private String valoresNuevos;
 
     @Column(name = "ip_origen", length = 45)

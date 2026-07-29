@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
@@ -53,6 +54,9 @@ public class SecurityConfig {
                 .accessDeniedHandler(customAccessDeniedHandler))
             .authorizeHttpRequests(reg -> reg
                 .requestMatchers("/api/auth/login").permitAll()
+                .requestMatchers("/api/public/**").permitAll()
+                .requestMatchers("/api/public/solicitudes/**").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/catalogos/**").permitAll()
                 .requestMatchers("/h2-console/**").permitAll()
                 .requestMatchers("/actuator/health", "/actuator/info").permitAll()
                 .anyRequest().authenticated())

@@ -8,6 +8,102 @@ Proyecto Final de **Taller Técnico Superior** (INF-266). Sistema para automatiz
 
 ---
 
+## Sprint 3 — Pagos, Fiscalizacion y Reportes (backend completo)
+
+Modulos nuevos: `pago` (HU-S3-01..02), `fiscalizacion` (HU-S3-03..05), `reporte` (HU-S3-06..07), endpoints de auditoria y toggle usuario (HU-S3-08).
+
+Cadena de eventos:
+`Declaracion.presentar` -> `DeclaracionPresentadaEvent` -> `BoletaPagoService.generarDesdeDeclaracion` (si impuestoDeterminado>0).
+`OrdenVerificacion.cerrar(!conforme)` -> `DeudaFiscalizacionDeterminadaEvent` -> `BoletaPagoService.generarDesdeFiscalizacion`.
+Deuda tributaria calculada con `DeudaTributariaCalculator` (UFV por fecha, art. 47 CTB: TO en UFV + intereses tasa iUFV+3% + multa 60%).
+
+Endpoints Sprint 3:
+```
+GET    /api/boletas                                     — ADMIN/FISCALIZADOR
+GET    /api/boletas/mis                                 — CONTRIBUYENTE
+GET    /api/boletas/{id}                                — ADMIN/FISCALIZADOR/CONTRIBUYENTE
+POST   /api/pagos/boletas/{boletaId}                    — ADMIN/CONTRIBUYENTE
+
+GET    /api/fiscalizacion/alertas                       — ADMIN/FISCALIZADOR
+GET    /api/fiscalizacion/alertas/{id}                  — ADMIN/FISCALIZADOR
+POST   /api/fiscalizacion/alertas/detectar              — ADMINISTRADOR
+POST   /api/fiscalizacion/alertas/{id}/descartar        — ADMIN/FISCALIZADOR
+POST   /api/fiscalizacion/alertas/{id}/en-revision      — ADMIN/FISCALIZADOR
+
+POST   /api/fiscalizacion/ordenes                       — ADMINISTRADOR
+GET    /api/fiscalizacion/ordenes                       — ADMIN/FISCALIZADOR
+GET    /api/fiscalizacion/ordenes/mis                   — FISCALIZADOR
+GET    /api/fiscalizacion/ordenes/{id}                  — ADMIN/FISCALIZADOR
+POST   /api/fiscalizacion/ordenes/{id}/hallazgos        — FISCALIZADOR
+POST   /api/fiscalizacion/ordenes/{id}/cerrar           — FISCALIZADOR
+
+GET    /api/reportes/recaudacion                        — ADMINISTRADOR
+GET    /api/reportes/recaudacion/export                 — ADMINISTRADOR (PDF)
+GET    /api/reportes/morosidad                          — ADMINISTRADOR
+GET    /api/reportes/morosidad/export                   — ADMINISTRADOR (XLSX)
+
+GET    /api/audit-log                                   — ADMINISTRADOR
+PATCH  /api/usuarios/{id}/estado                        — ADMINISTRADOR
+```
+
+Dependencias nuevas: `org.apache.poi:poi-ooxml:5.2.5`, `com.github.librepdf:openpdf:1.3.32`.
+
+Autorizacion Nivel 3 (alcance): `AlcanceFiscalizacionUtil.puedeVer(...)` para restringir consultas del fiscalizador a los periodos incluidos en alguna OV EMITIDA/EN_REVISION suya.
+
+Modelo relacional Sprint 3: `docs/db/sprint3.dbml`.
+
+---
+
+## Sprint 2 — Ciclo tributario operativo (en curso)
+
+Módulos nuevos: `inscripcion` (HU-S2-01), `facturacion` (HU-S2-02), `declaracion` (HU-S2-03..05). HU-S2-06 vive en `contribuyente`.
+
+Endpoints Sprint 2:
+```
+POST   /api/public/solicitudes                          — permitAll
+GET    /api/public/solicitudes/{tramite}                — permitAll
+GET    /api/solicitudes                                 — ADMINISTRADOR
+GET    /api/solicitudes/{id}                            — ADMINISTRADOR
+GET    /api/solicitudes/{id}/nit-sugerido               — ADMINISTRADOR
+POST   /api/solicitudes/{id}/aprobar                    — ADMINISTRADOR
+POST   /api/solicitudes/{id}/observar                   — ADMINISTRADOR
+POST   /api/solicitudes/{id}/rechazar                   — ADMINISTRADOR
+
+POST   /api/contribuyentes/{cid}/puntos-venta           — ADMIN/CONTRIBUYENTE
+GET    /api/contribuyentes/{cid}/puntos-venta           — ADMIN/CONTRIBUYENTE
+
+POST   /api/facturas?contribuyenteId=                   — ADMIN/CONTRIBUYENTE
+GET    /api/facturas?contribuyenteId=&anio=&mes=        — ADMIN/CONTRIBUYENTE
+GET    /api/facturas/{id}                               — ADMIN/CONTRIBUYENTE
+POST   /api/facturas/{id}/anular                        — ADMIN/CONTRIBUYENTE
+GET    /api/facturas/{id}/qr.png                        — ADMIN/CONTRIBUYENTE
+GET    /api/public/verificar-factura/{cuf}              — permitAll
+
+POST   /api/compras?contribuyenteId=                    — ADMIN/CONTRIBUYENTE
+GET    /api/compras?contribuyenteId=&anio=&mes=         — ADMIN/CONTRIBUYENTE
+
+POST   /api/declaraciones/iva/abrir                     — ADMIN/CONTRIBUYENTE
+PUT    /api/declaraciones/iva/{id}/compras              — ADMIN/CONTRIBUYENTE
+POST   /api/declaraciones/iva/{id}/calcular             — ADMIN/CONTRIBUYENTE
+POST   /api/declaraciones/iva/{id}/presentar            — ADMIN/CONTRIBUYENTE
+POST   /api/declaraciones/it/abrir                      — ADMIN/CONTRIBUYENTE
+POST   /api/declaraciones/it/{id}/calcular              — ADMIN/CONTRIBUYENTE
+POST   /api/declaraciones/it/{id}/presentar             — ADMIN/CONTRIBUYENTE
+POST   /api/declaraciones/iue/abrir                     — ADMIN/CONTRIBUYENTE
+POST   /api/declaraciones/iue/{id}/calcular             — ADMIN/CONTRIBUYENTE
+POST   /api/declaraciones/iue/{id}/presentar            — ADMIN/CONTRIBUYENTE
+GET    /api/declaraciones?contribuyenteId=&tipo=        — ADMIN/CONTRIBUYENTE
+GET    /api/declaraciones/{id}                          — ADMIN/CONTRIBUYENTE
+
+GET    /api/mis-periodos                                — CONTRIBUYENTE
+```
+
+Dependencias nuevas en pom.xml: `com.google.zxing:core:3.5.3` y `com.google.zxing:javase:3.5.3`.
+
+Hook Sprint 3: `DeclaracionPresentadaEvent` (paquete `modules.declaracion.event`) — el listener por ahora solo loguea.
+
+---
+
 ## Sprint 1 — Padrón operativo ✅ COMPLETADO
 
 **Objetivo:** Un administrador se autentica, parametriza impuestos con sus alícuotas y calendario de vencimientos, y registra contribuyentes con sus obligaciones — quedando los periodos exigibles generados con su fecha de vencimiento calculada.
@@ -293,3 +389,7 @@ Bloqueo de cuenta:
 - Alcance del proyecto y backlog: `Proyecto Final Taller Tecnico.md`
 - Modelo relacional Sprint 1: `docs/db/sprint1.dbml`
 - Diccionario de datos Sprint 1: `docs/db/diccionario_datos.md`
+
+---
+
+**Seed histórico 2026**: 20 contribuyentes activos con 6 meses de historial cruzado (feb-jul 2026), ~1.200 facturas emitidas + 1.200 compras registradas entre ellos. Usuarios CONTRIBUYENTE con password `Contribuyente123!`.

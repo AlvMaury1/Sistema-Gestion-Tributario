@@ -47,6 +47,11 @@ public class UsuarioService {
         if (request.contribuyenteId() != null) {
             contribuyente = contribuyenteRepository.findById(request.contribuyenteId())
                 .orElseThrow(() -> RecursoNoEncontradoException.de("Contribuyente", request.contribuyenteId()));
+            if (usuarioRepository.existsByContribuyenteIdAndDeletedFalse(request.contribuyenteId())) {
+                throw new ConflictoRecursoException(
+                    "El contribuyente ya tiene un usuario asociado"
+                ).con("contribuyenteId", request.contribuyenteId());
+            }
         }
 
         Usuario usuario = new Usuario();
@@ -98,6 +103,17 @@ public class UsuarioService {
         usuario.setActivo(false);
         usuario.setDeleted(true);
         usuarioRepository.save(usuario);
+    }
+
+    @Transactional
+    public UsuarioResponse cambiarEstado(Long id, boolean active) {
+        Usuario usuario = obtenerEntidad(id);
+        usuario.setActivo(active);
+        if (active) {
+            usuario.setIntentosFallidos((short) 0);
+            usuario.setFechaBloqueo(null);
+        }
+        return usuarioMapper.toResponse(usuarioRepository.save(usuario));
     }
 
     @Transactional(readOnly = true)

@@ -55,7 +55,7 @@ app:
   security:
     jwt:
       secret: ${JWT_SECRET:tributario-grupo10-desarrollo-cambiar-en-produccion-usar-clave-de-al-menos-64-caracteres-para-hs512}
-      expiration-minutes: ${JWT_EXPIRATION_MINUTES:480}
+      expiration-minutes: ${JWT_EXPIRATION_MINUTES:15000}
       issuer: tributario-grupo10
     login:
       max-intentos: 5

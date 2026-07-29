@@ -5,6 +5,11 @@ import com.tributario.grupo10.modules.administracion.entity.CategoriaContribuyen
 import com.tributario.grupo10.modules.administracion.entity.RegimenTributario;
 import com.tributario.grupo10.modules.administracion.entity.TipoContribuyente;
 import com.tributario.grupo10.shared.audit.AuditableEntity;
+import com.tributario.grupo10.shared.enums.CategoriaFiscal;
+import com.tributario.grupo10.shared.enums.CierreGestion;
+import com.tributario.grupo10.shared.enums.EstadoNit;
+import com.tributario.grupo10.shared.enums.GerenciaDistrital;
+import com.tributario.grupo10.shared.enums.TipoPersona;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -94,4 +99,26 @@ public class Contribuyente extends AuditableEntity {
 
     @Column(name = "fecha_efecto_estado", nullable = false)
     private LocalDate fechaEfectoEstado;
+
+    // ─── Sprint 2: ampliaciones para SIN/IUE ───
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "tipo_persona", nullable = false, length = 30)
+    private TipoPersona tipoPersona = TipoPersona.NATURAL;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "categoria_fiscal", nullable = false, length = 20)
+    private CategoriaFiscal categoriaFiscal = CategoriaFiscal.RESTO_B;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "estado_nit", nullable = false, length = 20)
+    private EstadoNit estadoNit = EstadoNit.ACTIVO;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "cierre_gestion", nullable = false, length = 20)
+    private CierreGestion cierreGestion = CierreGestion.DICIEMBRE;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "gerencia_distrital", nullable = false, length = 30)
+    private GerenciaDistrital gerenciaDistrital = GerenciaDistrital.LA_PAZ;
 }

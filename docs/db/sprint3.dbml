@@ -1,0 +1,244 @@
+// =========================================================================
+// Sistema de Gestion Tributaria y Recaudacion Fiscal - Grupo 10
+// Sprint 3 - Pagos, Fiscalizacion y Reportes
+// =========================================================================
+
+Project SistemaTributarioS3 {
+  database_type: 'PostgreSQL'
+  Note: '''
+  Sprint 3 agrega:
+  - modulo PAGO: BoletaPago (por declaracion o fiscalizacion), Pago, UfvValor.
+  - modulo FISCALIZACION: AlertaInconsistencia, OrdenVerificacion, Hallazgo.
+  - reportes de recaudacion (PDF) y morosidad (XLSX).
+
+  Trazabilidad: alerta_origen_id en orden_verificacion apunta a la
+  AlertaInconsistencia convertida en OV (si aplica).
+  '''
+}
+
+// -------------------------------------------------------------------------
+// ENUMS PAGO
+// -------------------------------------------------------------------------
+
+Enum tipo_boleta {
+  DECLARACION
+  FISCALIZACION
+}
+
+Enum estado_boleta {
+  PENDIENTE
+  PAGADA
+  ANULADA
+  VENCIDA
+}
+
+Enum metodo_pago {
+  QR_SIMULADO
+  TRANSFERENCIA
+  EFECTIVO
+}
+
+// -------------------------------------------------------------------------
+// ENUMS FISCALIZACION
+// -------------------------------------------------------------------------
+
+Enum regla_inconsistencia {
+  OMISO_DECLARACION
+  DEBITO_INCONSISTENTE
+  CREDITO_SIN_RESPALDO
+  CEROS_CONSECUTIVOS
+}
+
+Enum severidad_alerta {
+  ALTA
+  MEDIA
+  BAJA
+}
+
+Enum estado_alerta {
+  ABIERTA
+  EN_REVISION
+  DESCARTADA
+  CONVERTIDA
+}
+
+Enum estado_orden_verificacion {
+  EMITIDA
+  EN_REVISION
+  CERRADA_CONFORME
+  CERRADA_CON_DEUDA
+}
+
+Enum tipo_hallazgo {
+  FACTURA_NO_DECLARADA
+  CREDITO_NO_RESPALDADO
+  MONTO_INCONSISTENTE
+  OTRO
+}
+
+// =========================================================================
+// MODULO PAGO
+// =========================================================================
+
+Table ufv_valor {
+  fecha date          [pk]
+  valor decimal(12,5) [not null]
+}
+
+Table boleta_pago {
+  id                bigint        [pk, increment]
+  numero_boleta     varchar(30)   [not null, unique, note: 'BOL-YYYY-NNNNNN']
+  contribuyente_id  bigint        [not null, ref: > contribuyente.id]
+  declaracion_id    bigint        [ref: > declaracion.id, note: 'NULL cuando tipo=FISCALIZACION']
+  tipo_boleta       tipo_boleta   [not null]
+  impuesto_id       bigint        [not null, ref: > impuesto.id]
+  anio              smallint      [not null]
+  numero_periodo    smallint      [not null]
+  importe_principal decimal(14,2) [not null, default: 0.00]
+  importe_intereses decimal(14,2) [not null, default: 0.00]
+  importe_multas    decimal(14,2) [not null, default: 0.00]
+  importe_total     decimal(14,2) [not null, default: 0.00]
+  fecha_vencimiento date          [not null]
+  fecha_generacion  timestamp     [not null]
+  estado            estado_boleta [not null, default: 'PENDIENTE']
+  ufv_vencimiento   decimal(12,5)
+  ufv_pago          decimal(12,5)
+  dias_mora         smallint      [not null, default: 0]
+  qr_data           varchar(500)
+
+  created_in timestamp [not null]
+  created_by bigint    [not null]
+  updated_in timestamp
+  updated_by bigint
+  deleted_in timestamp
+  deleted_by bigint
+  deleted    boolean   [not null, default: false]
+
+  indexes {
+    contribuyente_id    [name: 'ix_boleta_contribuyente']
+    estado              [name: 'ix_boleta_estado']
+    declaracion_id      [name: 'ix_boleta_declaracion']
+    fecha_vencimiento   [name: 'ix_boleta_vencimiento']
+  }
+}
+
+Table pago {
+  id            bigint         [pk, increment]
+  boleta_id     bigint         [not null, ref: > boleta_pago.id]
+  fecha_pago    timestamp      [not null]
+  metodo_pago   metodo_pago    [not null]
+  referencia    varchar(80)
+  importe       decimal(14,2)  [not null]
+  procesado_por bigint         [ref: > usuario.id]
+
+  created_in timestamp [not null]
+  created_by bigint    [not null]
+  updated_in timestamp
+  updated_by bigint
+  deleted_in timestamp
+  deleted_by bigint
+  deleted    boolean   [not null, default: false]
+
+  indexes {
+    boleta_id  [name: 'ix_pago_boleta']
+    fecha_pago [name: 'ix_pago_fecha']
+  }
+}
+
+Table boleta_contador {
+  anio          integer [pk]
+  ultimo_numero bigint  [not null, default: 0]
+}
+
+// =========================================================================
+// MODULO FISCALIZACION
+// =========================================================================
+
+Table alerta_inconsistencia {
+  id                bigint                [pk, increment]
+  regla             regla_inconsistencia  [not null]
+  contribuyente_id  bigint                [not null, ref: > contribuyente.id]
+  impuesto_id       bigint                [not null, ref: > impuesto.id]
+  anio              smallint              [not null]
+  numero_periodo    smallint              [not null]
+  severidad         severidad_alerta      [not null]
+  diferencia        decimal(14,2)
+  detalle           text
+  estado            estado_alerta         [not null, default: 'ABIERTA']
+  fecha_deteccion   timestamp             [not null]
+  notas             text
+
+  created_in timestamp [not null]
+  created_by bigint    [not null]
+  updated_in timestamp
+  updated_by bigint
+  deleted_in timestamp
+  deleted_by bigint
+  deleted    boolean   [not null, default: false]
+
+  indexes {
+    contribuyente_id [name: 'ix_alerta_contribuyente']
+    regla            [name: 'ix_alerta_regla']
+    estado           [name: 'ix_alerta_estado']
+    severidad        [name: 'ix_alerta_severidad']
+    fecha_deteccion  [name: 'ix_alerta_deteccion']
+  }
+}
+
+Table orden_verificacion {
+  id                    bigint                     [pk, increment]
+  numero                varchar(30)                [not null, unique, note: 'OV-YYYY-NNNN']
+  fiscalizador_id       bigint                     [not null, ref: > usuario.id]
+  contribuyente_id      bigint                     [not null, ref: > contribuyente.id]
+  alcance_impuesto_id   bigint                     [not null, ref: > impuesto.id]
+  alcance_anio          smallint                   [not null]
+  alcance_periodo_desde smallint                   [not null]
+  alcance_periodo_hasta smallint                   [not null]
+  estado                estado_orden_verificacion  [not null, default: 'EMITIDA']
+  fecha_emision         timestamp                  [not null]
+  fecha_cierre          timestamp
+  conclusion            text
+  monto_determinado     decimal(14,2)
+  alerta_origen_id      bigint                     [ref: > alerta_inconsistencia.id]
+
+  created_in timestamp [not null]
+  created_by bigint    [not null]
+  updated_in timestamp
+  updated_by bigint
+  deleted_in timestamp
+  deleted_by bigint
+  deleted    boolean   [not null, default: false]
+
+  indexes {
+    fiscalizador_id  [name: 'ix_ov_fiscalizador']
+    contribuyente_id [name: 'ix_ov_contribuyente']
+    estado           [name: 'ix_ov_estado']
+  }
+}
+
+Table hallazgo {
+  id                        bigint         [pk, increment]
+  orden_id                  bigint         [not null, ref: > orden_verificacion.id]
+  tipo_hallazgo             tipo_hallazgo  [not null]
+  descripcion               text           [not null]
+  monto_sugerido            decimal(14,2)  [not null, default: 0.00]
+  referencia_declaracion_id bigint
+  referencia_factura_id     bigint
+
+  created_in timestamp [not null]
+  created_by bigint    [not null]
+  updated_in timestamp
+  updated_by bigint
+  deleted_in timestamp
+  deleted_by bigint
+  deleted    boolean   [not null, default: false]
+
+  indexes {
+    orden_id [name: 'ix_hallazgo_orden']
+  }
+}
+
+Table orden_contador {
+  anio          integer [pk]
+  ultimo_numero bigint  [not null, default: 0]
+}
